@@ -7,7 +7,11 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 // POST { place_id } -> one place by Google place ID
 // POST { refresh: [uuid,...] } -> re-fetch opening hours for places on the list (max 25, skips ones checked in the last 12h)
 // POST { routes: { day, sig, by, legs:[{from:[lat,lng], to:[lat,lng], mode:'walk'|'transit'}] } } -> exact travel times via Google Routes, saved per day
-// Requires the secret GOOGLE_PLACES_API_KEY.
+// POST { ocr: { path } } -> read a receipt photo from the "receipts" bucket with Gemini (needs GEMINI_API_KEY; otherwise { error:"ocr_disabled" })
+// Requires the secret GOOGLE_PLACES_API_KEY for lookups and routes.
+// Daily caps (api_usage table) keep a shared link from running up a bill: see CAPS below.
+
+const CAPS = { lookups: 300, routes: 150, ocr: 150 };   // per UTC day
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -128,6 +132,61 @@ function json(body: unknown, status = 200) {
 }
 
 class GoogleError extends Error {}
+class CapError extends Error {}
+
+function adminClient() {
+  return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+}
+// Count one use of a paid API; throws CapError once today's cap is hit.
+async function bump(kind: keyof typeof CAPS, n = 1) {
+  const admin = adminClient();
+  const { data, error } = await admin.rpc("api_bump", { p_kind: kind, p_n: n, p_cap: CAPS[kind] });
+  if (error) { console.error("api_bump", error); return; }   // counting broke: don't block the trip over it
+  if (data === false) throw new CapError(kind);
+}
+
+// ---------- receipt OCR (Gemini) ----------
+const RECEIPT_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    merchant: { type: "STRING" },
+    date: { type: "STRING", description: "YYYY-MM-DD or empty" },
+    subtotal: { type: "NUMBER", nullable: true },
+    tax: { type: "NUMBER", nullable: true },
+    tip: { type: "NUMBER", nullable: true },
+    total: { type: "NUMBER", nullable: true, description: "the amount actually charged" },
+    items: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, amount: { type: "NUMBER" } } } },
+  },
+};
+async function ocrReceipt(path: string) {
+  const gkey = Deno.env.get("GEMINI_API_KEY");
+  if (!gkey) return { error: "ocr_disabled" };
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}\/[A-Za-z0-9-]{8,60}\.(jpg|jpeg|png|webp)$/.test(path)) return { error: "bad_request" };
+  const admin = adminClient();
+  const { data: file, error } = await admin.storage.from("receipts").download(path);
+  if (error || !file) return { error: "not_found" };
+  if (file.size > 6_000_000) return { error: "too_big" };
+  await bump("ocr");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const b64 = btoa(bin);
+  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.0-flash";
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gkey}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [
+        { text: "This is a photo of a receipt. Extract the merchant name, the date, subtotal, tax, tip/gratuity, the final total that was paid, and the line items with their prices. Use numbers in dollars. Leave fields empty or null if they are not on the receipt. Do not guess." },
+        { inline_data: { mime_type: file.type || "image/jpeg", data: b64 } },
+      ] }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: RECEIPT_SCHEMA, temperature: 0 },
+    }),
+  });
+  if (!res.ok) { console.error("gemini", res.status, await res.text()); return { error: "ocr_failed" }; }
+  const data = await res.json();
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  try { return { receipt: JSON.parse(text) }; } catch { return { error: "ocr_failed" }; }
+}
 
 type Leg = { from: [number, number]; to: [number, number]; mode: "walk" | "transit" };
 // deno-lint-ignore no-explicit-any
@@ -264,14 +323,19 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  const key = Deno.env.get("GOOGLE_PLACES_API_KEY");
-  if (!key) return json({ error: "missing_key", message: "GOOGLE_PLACES_API_KEY is not set." }, 500);
-
   // deno-lint-ignore no-explicit-any
   let body: any;
   try { body = await req.json(); } catch { return json({ error: "bad_request" }, 400); }
 
   try {
+    if (body?.ocr && typeof body.ocr === "object") {
+      const out = await ocrReceipt(String(body.ocr.path ?? ""));
+      return json(out, out.error === "ocr_disabled" ? 501 : out.error ? 400 : 200);
+    }
+
+    const key = Deno.env.get("GOOGLE_PLACES_API_KEY");
+    if (!key) return json({ error: "missing_key", message: "GOOGLE_PLACES_API_KEY is not set." }, 500);
+
     if (body?.routes && typeof body.routes === "object") {
       const { day, sig, legs, by } = body.routes;
       const okLatLng = (a: unknown) => Array.isArray(a) && a.length === 2 && a.every((n) => typeof n === "number" && isFinite(n));
@@ -280,11 +344,12 @@ Deno.serve(async (req: Request) => {
           !legs.every((l: Leg) => okLatLng(l?.from) && okLatLng(l?.to) && (l.mode === "walk" || l.mode === "transit"))) {
         return json({ error: "bad_request" }, 400);
       }
-      const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const admin = adminClient();
       const { data: existing } = await admin.from("day_routes").select("*").eq("day", day).maybeSingle();
       if (existing && existing.sig === sig && Date.now() - new Date(existing.computed_at).getTime() < 10 * 60 * 1000) {
         return json({ legs: existing.legs, cached: true });
       }
+      await bump("routes", legs.length);
       const out = await Promise.all(legs.map((l: Leg) => computeLeg(key, l)));
       if (out.every((o) => !o.ok)) {
         const denied = out.some((o) => o.status === 403);
@@ -299,7 +364,7 @@ Deno.serve(async (req: Request) => {
     if (Array.isArray(body?.refresh)) {
       const ids = body.refresh.filter((x: unknown) => typeof x === "string" && /^[0-9a-f-]{36}$/i.test(x as string)).slice(0, 25);
       if (!ids.length) return json({ updated: 0 });
-      const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const admin = adminClient();
       const cutoff = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
       const { data: rows, error } = await admin.from("places")
         .select("id, google_place_id, hours_checked_at")
@@ -307,6 +372,7 @@ Deno.serve(async (req: Request) => {
         .or(`hours_checked_at.is.null,hours_checked_at.lt.${cutoff}`);
       if (error) { console.error(error); return json({ error: "server_error" }, 500); }
       let updated = 0;
+      if (rows?.length) await bump("lookups", rows.length);
       await Promise.all((rows ?? []).map(async (r) => {
         const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(r.google_place_id)}`, {
           headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": HOURS_MASK },
@@ -322,12 +388,14 @@ Deno.serve(async (req: Request) => {
     const placeId = typeof body?.place_id === "string" ? body.place_id.trim() : "";
     if (placeId) {
       if (!/^[A-Za-z0-9_-]{10,300}$/.test(placeId)) return json({ error: "bad_request" }, 400);
+      await bump("lookups");
       return json({ matches: await details(key, placeId) });
     }
 
     const query = String(body?.query ?? "").trim();
     if (!query) return json({ error: "bad_request", message: "Empty query." }, 400);
 
+    await bump("lookups");
     if (looksLikeLink(query)) {
       if (query.length > 2000) return json({ error: "bad_request", message: "Link is too long." }, 400);
       const info = await resolveLink(query);
@@ -345,6 +413,7 @@ Deno.serve(async (req: Request) => {
     return json({ matches: await textSearch(key, query) });
   } catch (e) {
     if (e instanceof GoogleError) return json({ error: "google_error" }, 502);
+    if (e instanceof CapError) return json({ error: "daily_cap", message: "Today's limit for " + e.message + " is used up. Try again tomorrow or add it by hand." }, 429);
     console.error(e);
     return json({ error: "server_error" }, 500);
   }

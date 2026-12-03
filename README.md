@@ -1,28 +1,44 @@
-# NYC trip list
+# NYC trip planner
 
-Live at **https://tylernodell.github.io/nyc-trip-planner/**
+Live at **https://ourokan.github.io/nyc-trip-planner/**
 
-A shared trip planner: look up places on Google Maps, sort them into attractions and restaurants, and react with 👍 / 👎. Anyone with the link can add, react, and remove; changes sync live.
+A shared trip planner for a group: look up places, vote and comment, drag them onto a day-by-day itinerary, and settle up money at the end. Anyone with the link can add and change things; changes sync live. No accounts: you pick a name once per phone.
 
-The **Itinerary** page (`itinerary.html`) turns the list into a shared schedule: anyone can give a place a day and an optional start/end time and note, move it, or add custom items like flights. Overlapping times are flagged.
+## Pages
 
-- **Front end:** `index.html` and `itinerary.html`, static pages served by GitHub Pages from `main` / root
-- **Backend:** Supabase project `nyc-trip-planner` (`jkehxprjvrivlzkgkvgw`):
-  - `places` table with row-level security (visitors can add, react, and remove; place details can't be edited after adding; capped at 500 rows)
-  - `schedule_items` table (visitors can add, reschedule, and remove; capped at 1000 rows). Each item keeps a copy of the place's name, so it stays on the schedule even if the place is removed from the list.
-  - Realtime enabled on both tables
-  - Edge Function `place-search`, which calls the Google Places API (New)
+- **Places** (`index.html`): Google Maps lookups, categories, votes, comments, descriptions, indoor/outdoor tags, the Holiday pack and the Nerd pack of suggestions, a map of everything.
+- **Itinerary** (`itinerary.html`): drag-and-drop schedule across the trip days, travel-time estimates (exact Google routes on request), opening-hours and holiday checks, hand-verified hours, packed-day warnings, weather with a one-tap rain-plan swap, bookings and budget, calendar export, printable day sheets, offline support.
+- **Settle up** (`settle.html`): snap a receipt, it's read by OCR and turned into an expense; split evenly or unevenly; balances per person; the fewest payments to square everyone up; recorded payments.
 
-## Google Places API key
+## Development
 
-1. In Google Cloud Console, enable **Places API (New)** on a project with billing.
-2. Create an API key restricted to **Places API (New)** only. It's used server-side, so no website restriction is needed.
-3. Cap the daily quota for Places API (New) → **Text Search** requests.
-4. In Supabase, go to Edge Functions → Secrets and add `GOOGLE_PLACES_API_KEY` with your key.
-   CLI alternative: `supabase secrets set GOOGLE_PLACES_API_KEY=... --project-ref jkehxprjvrivlzkgkvgw`
+```
+npm install
+npm run dev        # http://localhost:5173/nyc-trip-planner/
+npm test           # vitest: src/lib logic (hours, travel, schedule, settle, receipt parsing)
+npx eslint src test
+npm run build      # dist/ (hashed assets + service worker)
+```
+
+Layout: `src/pages/*.js` are the page entry points, `src/lib/*.js` is pure logic with tests in `test/`, `src/styles/` the CSS, `src/shared.js` the bits every page uses (name, toasts, activity, comments, menus, trash, error reporting). `supabase/` holds the migrations and the `place-search` Edge Function.
+
+## Deploy
+
+Pushing to `main` runs `.github/workflows/deploy.yml`: lint → tests → build → GitHub Pages. The repo's Pages source must be set to **GitHub Actions** (Settings → Pages → Source).
+
+## Backend (Supabase project `jkehxprjvrivlzkgkvgw`)
+
+Tables, all with row-level security and column-level grants (see `supabase/migrations/`): `places`, `schedule_items`, `votes`, `comments`, `people`, `activity`, `trip_settings`, `day_routes`, `seasonal_events` (holiday + nerd packs), `place_checks` (hand-verified hours), `expenses` / `expense_shares` / `payments` (settle up), `client_errors` (write-only error reports), `api_usage` (daily caps). Receipt photos go in the public `receipts` storage bucket under random names.
+
+Edge Function `place-search` secrets:
+
+- `GOOGLE_PLACES_API_KEY` — Places API (New) for lookups and hours; Routes API for exact travel times. Set a quota cap in Google Cloud too.
+- `GEMINI_API_KEY` (optional) — reads receipt photos with Gemini (`GEMINI_MODEL` defaults to `gemini-2.0-flash`). Without it, receipts are read on the phone with Tesseract.js, which is fine for printed receipts.
+
+The function enforces per-day caps (lookups 300, route legs 150, OCR 150) via `api_usage`; past the cap it returns `daily_cap` and the app falls back to manual entry.
 
 ## Notes
 
-- The Supabase anon key in `index.html` is meant to be public. Access is controlled by the row-level security rules in `supabase/migrations/`.
-- Since anyone with the link can remove places, share it only with people you trust.
-- Lookups pull the place name, type, neighborhood, address, rating, and closed status from Google. Use the Google Maps link on each place to check hours.
+- The Supabase anon key in `src/config.js` is meant to be public. Access is controlled by RLS.
+- Since anyone with the link can remove things, share it only with people you trust. Removed items wait in the trash.
+- Error reports: `select * from client_errors order by id desc` in the Supabase SQL editor.

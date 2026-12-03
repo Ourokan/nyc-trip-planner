@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NYC trip · Settle up</title>
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NYC Trip">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+<header class="sign">
+  <div class="sign-inner">
+    <nav class="nav" aria-label="Pages"><a href="./">Places</a><a href="./itinerary.html">Itinerary</a><a href="./settle.html" aria-current="page">Settle up</a><span class="nav-right"><button id="activityBtn" class="nav-btn" type="button">Activity</button><button id="whoBtn" class="nav-btn" type="button">👤</button></span></nav>
+    <h1>Settle up</h1>
+    <p>Snap the receipt, say who paid and who's in, and the app keeps score. At the end it works out the fewest payments to square everyone up.</p>
+    <div class="status" id="status" role="status"></div>
+  </div>
+</header>
+
+<main>
+  <section class="card add-card" aria-labelledby="addHead">
+    <div class="section-head"><h2 id="addHead">Add an expense</h2></div>
+    <div class="add-btns" id="addBtns">
+      <label class="btn btn-primary snap" for="receiptFile">📷 Snap a receipt<input id="receiptFile" type="file" accept="image/*" capture="environment" class="sr"></label>
+      <label class="btn btn-ghost" for="receiptPick">🖼 Choose a photo<input id="receiptPick" type="file" accept="image/*" class="sr"></label>
+      <button class="btn btn-ghost" type="button" id="manualBtn">✍️ Add by hand</button>
+    </div>
+    <div id="ocrBox" class="ocr-box" hidden>
+      <img id="receiptPreview" alt="Receipt photo" class="receipt-preview">
+      <div class="ocr-status"><div id="ocrText">Reading the receipt…</div><div class="bar"><i id="ocrBar"></i></div></div>
+    </div>
+    <div id="formSlot"></div>
+  </section>
+
+  <section class="card" aria-labelledby="balHead">
+    <div class="section-head"><h2 id="balHead">Where everyone stands</h2><span class="count" id="totalSpent"></span></div>
+    <div id="balances"><div class="empty">Loading…</div></div>
+    <h3 class="sub-head">Fewest payments to settle</h3>
+    <div id="settleList"><div class="empty">Nothing to settle yet.</div></div>
+    <p class="foot small">Tap “Mark as paid” after money actually moves (Venmo, cash, whatever). Payments show up below and the balances update for everyone.</p>
+  </section>
+
+  <section class="card" aria-labelledby="expHead">
+    <div class="section-head"><h2 id="expHead">Expenses</h2><span class="count" id="expCount">0</span></div>
+    <div id="expenses"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section class="card" aria-labelledby="payHead">
+    <div class="section-head"><h2 id="payHead">Payments made</h2><span class="count" id="payCount">0</span></div>
+    <div id="payments"><div class="empty">None yet.</div></div>
+  </section>
+
+  <p class="foot">Anyone with the link can add expenses and payments. Receipt photos are read on your phone (no account needed) and saved with the expense so whoever's bookkeeping can double-check. Right-click an expense (or tap More) to edit or remove it.</p>
+  <div class="foot-links"><button class="link" type="button" id="trashBtn">Trash</button></div>
+</main>
+<script type="module" src="/src/pages/settle.js"></script>
+</body>
+</html>

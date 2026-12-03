@@ -1,5 +1,7 @@
-/* Map helpers shared by both pages (Leaflet + free OpenStreetMap tiles). */
-(function(){
+/* Map helpers shared by the pages (Leaflet + free OpenStreetMap tiles). */
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+
   const COLORS = { attraction:"#0039A6", restaurant:"#EE352E", location:"#00933C", shopping:"#FCCC0A", other:"#808183" };
   const LETTER = { attraction:"A", restaurant:"R", location:"L", shopping:"S", other:"O" };
 
@@ -82,5 +84,6 @@
     return map;
   }
 
-  window.TripMaps = { dayMap, placesMap, decode, COLORS };
-})();
+
+export const TripMaps = { dayMap, placesMap, decode, COLORS };
+export default TripMaps;

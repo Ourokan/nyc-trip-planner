@@ -3,8 +3,8 @@ export const SUPABASE_URL = "https://jkehxprjvrivlzkgkvgw.supabase.co";
 export const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImprZWh4cHJqdnJpdmx6a2drdmd3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA5NTc4NjksImV4cCI6MjEwNjUzMzg2OX0.DfAHZ04gkjdrFKCMPyTrgIo7PYkHwFfYn0tmk8VNEhA";
 
 // Trip window: every day in it gets a slot on the schedule.
-export const TRIP_START = "2026-12-18";
-export const TRIP_END = "2027-01-03";
+export const TRIP_START = "2026-12-19";
+export const TRIP_END = "2026-12-28";
 
 export const CATS = {
   attraction:{label:"Attractions", cls:"b-attr", letter:"A"},

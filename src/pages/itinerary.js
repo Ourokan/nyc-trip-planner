@@ -1091,9 +1091,9 @@ import { TripMaps } from "../maps.js";
     }
     if(!wx.tAt || now-wx.tAt > 20*86400e3){
       try{
-        // "Typical" = the same dates over the last five winters.
+        // "Typical" = the same dates over the last five winters (the trip stays inside one calendar year).
         const years=[2021,2022,2023,2024,2025];
-        const all=await Promise.all(years.map(y=>fetch("https://archive-api.open-meteo.com/v1/archive?"+Q+"&start_date="+y+"-12-18&end_date="+(y+1)+"-01-03&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum").then(r=>r.json())));
+        const all=await Promise.all(years.map(y=>fetch("https://archive-api.open-meteo.com/v1/archive?"+Q+"&start_date="+y+TRIP_START.slice(4)+"&end_date="+y+TRIP_END.slice(4)+"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum").then(r=>r.json())));
         const acc={};
         for(const j of all){ if(!j.daily) continue; j.daily.time.forEach((d,i)=>{ const k=d.slice(5), a=acc[k]||(acc[k]={ hi:0, lo:0, n:0, wet:0, snow:0 });
           a.hi+=j.daily.temperature_2m_max[i]; a.lo+=j.daily.temperature_2m_min[i]; a.n++;

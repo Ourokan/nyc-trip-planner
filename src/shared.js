@@ -1,27 +1,23 @@
-/* Shared by both pages: who you are, undo toasts, the activity feed, comment threads, and the trash bin.
+/* Shared by all pages: who you are, undo toasts, the activity feed, comment threads, context menus, and the trash bin.
    Usage: const T = TripShared(sb); */
-(function(){
+import { ago } from "./lib/time.js";
+import { installErrorReporter } from "./lib/errors.js";
+import { registerSW } from "virtual:pwa-register";
+
+// Offline support: the service worker keeps pages, trip data, and viewed map tiles working without signal.
+if(import.meta.env.PROD && "serviceWorker" in navigator){
+  try{ registerSW({ immediate:true }); }catch(e){}
+}
+
   const NAME_KEY = "trip-name", ID_KEY = "trip-device-id", ASKED_KEY = "trip-name-asked";
   const ls = {
     get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
     set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
   };
   function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
-  function ago(ts){
-    const s=Math.max(0,(Date.now()-new Date(ts).getTime())/1000);
-    if(s<45) return "just now";
-    const m=Math.round(s/60); if(m<60) return m+" min ago";
-    const h=Math.round(m/60); if(h<24) return h+(h===1?" hr ago":" hrs ago");
-    const d=Math.round(h/24); if(d<7) return d+(d===1?" day ago":" days ago");
-    return new Date(ts).toLocaleDateString(undefined,{month:"short",day:"numeric"});
-  }
 
-  // Offline support: register the service worker (pages, trip data, and viewed map tiles keep working without signal).
-  if("serviceWorker" in navigator && location.protocol==="https:"){
-    navigator.serviceWorker.register("sw.js").catch(()=>{});
-  }
 
-  window.TripShared = function(sb){
+  function TripShared(sb){
     const api = { el, ago };
 
     // Offline banner
@@ -44,6 +40,7 @@
     api.id = id;
     api.name = () => name || "Someone";
     api.rawName = () => name;
+    api.report = installErrorReporter(sb, api.rawName);
     api.onNameChange = fn => nameListeners.push(fn);
 
     const whoBtn = document.getElementById("whoBtn");
@@ -361,4 +358,6 @@
 
     return api;
   };
-})();
+
+export { TripShared };
+export default TripShared;
